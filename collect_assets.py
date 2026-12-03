@@ -59,7 +59,7 @@ from sync_benchs import FULL_CONFIG, _ours_label  # noqa: E402
 PAGE_LINKS = [
     {"label": "PDF", "icon": "pdf", "href": "paper.pdf"},
     {"label": "arXiv", "icon": "arxiv", "href": "https://arxiv.org/abs/2610.12388"},
-    {"label": "Demo", "icon": "huggingface", "href": None, "disabled": True},
+    {"label": "Demo", "icon": "huggingface", "href": "https://huggingface.co/spaces/facebook/GenIA"},
     {"label": "Code", "icon": "github", "href": "https://github.com/facebookresearch/GenIA"},
     # {"label": "Data", "icon": "data", "href": None, "disabled": True},  # hidden for now
 ]

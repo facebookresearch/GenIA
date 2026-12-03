@@ -18,8 +18,7 @@ window.PAGE_DATA = {
     {
       "label": "Demo",
       "icon": "huggingface",
-      "href": null,
-      "disabled": true
+      "href": "https://huggingface.co/spaces/facebook/GenIA"
     },
     {
       "label": "Code",
