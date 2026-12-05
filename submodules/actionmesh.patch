@@ -1,0 +1,339 @@
+diff --git a/actionmesh/external/triposg.py b/actionmesh/external/triposg.py
+index bf7f603..24e1711 100644
+--- a/actionmesh/external/triposg.py
++++ b/actionmesh/external/triposg.py
+@@ -4,7 +4,7 @@
+ # This source code is licensed under the license found in the
+ # LICENSE file in the root directory of this source tree.
+ 
+-from typing import Any, Dict, List, Optional, Tuple, Union
++from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+ 
+ import numpy as np
+ import torch
+@@ -56,10 +56,15 @@ class TripoSGPipelinePlus(TripoSGPipeline):
+         flash_octree_depth: int = 9,
+         use_flash_decoder: bool = True,
+         return_dict: bool = False,
++        step_callback: Optional[Callable[[int, int], None]] = None,
+     ) -> Tuple[torch.Tensor, trimesh.Trimesh]:
+         """
+         Generate 3D mesh from image, returning both latents and mesh.
+ 
++        Args:
++            step_callback: Optional callback called at each denoising step with
++                (step, total_steps).
++
+         Returns:
+             Tuple of (latents, mesh): The denoised latent and extracted trimesh.
+         """
+@@ -68,6 +73,8 @@ class TripoSGPipelinePlus(TripoSGPipeline):
+ 
+         def capture_latents_callback(_pipe, _step, _timestep, callback_kwargs):
+             captured_latents["latents"] = callback_kwargs["latents"].clone()
++            if step_callback is not None:
++                step_callback(_step + 1, num_inference_steps)
+             return callback_kwargs
+ 
+         # Call parent pipeline with callback to capture latents
+diff --git a/actionmesh/model/utils/attention_processor.py b/actionmesh/model/utils/attention_processor.py
+index de940e2..cbb0fff 100644
+--- a/actionmesh/model/utils/attention_processor.py
++++ b/actionmesh/model/utils/attention_processor.py
+@@ -141,7 +141,11 @@ class AttentionProcessor:
+         hidden_states = hidden_states.transpose(1, 2).reshape(
+             batch_size, -1, attn.heads * head_dim
+         )
+-        hidden_states = hidden_states.to(query.dtype)
++        # Under autocast the Linear below casts its input to the autocast dtype, which
++        # SDPA's output already has: casting it to the query's (float32) dtype first
++        # would be a round trip with no effect on the result.
++        if not torch.is_autocast_enabled():
++            hidden_states = hidden_states.to(query.dtype)
+ 
+         # -- Linear + Dropout + Residual
+         hidden_states = attn.to_out[0](hidden_states)
+@@ -155,7 +159,8 @@ class AttentionProcessor:
+         if attn.residual_connection:
+             hidden_states = hidden_states + residual
+ 
+-        hidden_states = hidden_states / attn.rescale_output_factor
++        if attn.rescale_output_factor != 1.0:   # x / 1.0 == x: skip the pass
++            hidden_states = hidden_states / attn.rescale_output_factor
+ 
+         # -- De-Inflate
+         if inflate_self_attention:
+diff --git a/actionmesh/pipeline.py b/actionmesh/pipeline.py
+index ed9c04f..775c512 100644
+--- a/actionmesh/pipeline.py
++++ b/actionmesh/pipeline.py
+@@ -46,6 +46,8 @@ class ActionMeshPipeline(nn.Module):
+         config_dir: str,
+         dtype: torch.dtype = torch.bfloat16,
+         lazy_loading: bool = False,
++        offload_idle: bool = False,
++        autocast_linear_weights: bool = False,
+     ):
+         """
+         Initialize the ActionMesh pipeline.
+@@ -57,6 +59,13 @@ class ActionMeshPipeline(nn.Module):
+             lazy_loading: If True (default), models are loaded on-demand and unloaded
+                 after use to minimize memory. If False, all models are loaded once
+                 when to() is called and stay on GPU.
++            offload_idle: With lazy_loading=False, a model waits in CPU memory while
++                another stage runs (moved back when its stage starts), instead of
++                staying on the GPU: a lower peak for the time of the transfers. The
++                results are unchanged (a move does not touch the weights).
++            autocast_linear_weights: Store in ``dtype`` the weights of the Stage I/II
++                Linear layers that only ever run under autocast, which would cast them
++                to ``dtype`` anyway: the same results, without keeping both copies.
+         """
+         super().__init__()
+         self.cfg = load_config(config_name, config_dir)
+@@ -109,12 +118,23 @@ class ActionMeshPipeline(nn.Module):
+         self._target_device = torch.device("cpu")
+         self._dtype = dtype
+         self._lazy_loading = lazy_loading
++        self._offload_idle = offload_idle and not lazy_loading
++        self._host_buffers: dict = {}   # _offload's page-locked copies, by module
++        self._autocast_linear_weights = autocast_linear_weights
+ 
+     def _unload_model(self, model_attr: str) -> None:
+         """Completely unload a model from memory to free system RAM.
+         Args:
+             model_attr: Attribute name of the model to unload (e.g., 'image_to_3d_pipe')
+         """
++        if self._offload_idle:
++            model = getattr(self, model_attr, None)
++            if model is not None and hasattr(model, "to"):
++                self._offload(model)
++            # Moving the weights frees their GPU memory at once (reference counts); no
++            # garbage collection is needed, which costs seconds in a full process.
++            torch.cuda.empty_cache()
++            return
+         if not self._lazy_loading:
+             return
+         model = getattr(self, model_attr, None)
+@@ -124,6 +144,47 @@ class ActionMeshPipeline(nn.Module):
+         force_memory_cleanup()
+         logger.debug(f"Unloaded model: {model_attr}")
+ 
++    def _reserve_host_buffers(self, model) -> None:
++        """Allocate ``model``'s page-locked buffers now (empty, nothing copied), so its
++        first :meth:`_offload` does not spend the allocation inside a run."""
++        self._offload(model, reserve_only=True)
++
++    def _offload(self, model, reserve_only: bool = False) -> None:
++        """Move ``model``'s weights to CPU memory, into page-locked buffers kept from one
++        offload to the next: the copies run at full PCIe speed both ways (a move back to
++        the GPU reads them as they are), where plain host memory is staged through a
++        bounce buffer and allocating page-locked memory each time is slow."""
++        if isinstance(model, nn.Module):
++            modules = [model]
++        else:   # a diffusers pipeline: its torch components
++            modules = [m for m in model.components.values() if isinstance(m, nn.Module)]
++        for module in modules:
++            buffers = self._host_buffers.setdefault(id(module), [])
++            count = 0
++
++            def to_host(t: torch.Tensor) -> torch.Tensor:
++                nonlocal count
++                if count < len(buffers) and buffers[count].shape == t.shape \
++                        and buffers[count].dtype == t.dtype:
++                    host = buffers[count]
++                else:
++                    host = torch.empty(t.shape, dtype=t.dtype, pin_memory=True)
++                    if count < len(buffers):
++                        buffers[count] = host
++                    else:
++                        buffers.append(host)
++                count += 1
++                if reserve_only:
++                    return t
++                if t.device.type == "cpu" and t.data_ptr() == host.data_ptr():
++                    return host
++                host.copy_(t, non_blocking=True)
++                return host
++
++            module._apply(to_host)
++        if torch.cuda.is_available():
++            torch.cuda.synchronize()   # the copies are done before the GPU memory is freed
++
+     def _load_image_to_3d(self) -> None:
+         """Load the image-to-3D pipeline to device. Does nothing if already loaded."""
+         if (
+@@ -177,6 +238,9 @@ class ActionMeshPipeline(nn.Module):
+                 f"{self._actionmesh_weights_dir}/{DENOISER_SUBFOLDER}"
+             )
+             self.temporal_3D_denoiser.eval()
++            if self._autocast_linear_weights:
++                # Every Linear of Stage I runs under autocast (generate_3d_latents).
++                _linears_to(self.temporal_3D_denoiser, self._dtype)
+         self.temporal_3D_denoiser.to(self.device)
+ 
+     def _load_temporal_vae(self) -> None:
+@@ -192,6 +256,13 @@ class ActionMeshPipeline(nn.Module):
+                 f"{self._actionmesh_weights_dir}/{AUTOENCODER_SUBFOLDER}"
+             )
+             self.temporal_3D_vae.eval()
++            if self._autocast_linear_weights:
++                # Its cross-attention path runs with autocast off (fwd_cross_attn):
++                # the query projection, the last block and the output projection keep
++                # their own precision.
++                vae = self.temporal_3D_vae
++                _linears_to(vae, self._dtype,
++                            keep=(vae.proj_query, vae.proj_out, vae.blocks[-1]))
+         self.temporal_3D_vae.to(self.device)
+ 
+     @property
+@@ -213,17 +284,36 @@ class ActionMeshPipeline(nn.Module):
+             self for method chaining
+         """
+         self._target_device = torch.device(device)
++        if self._target_device.type == "cuda" and self._target_device.index is None:
++            # Models report "cuda:<index>": a bare "cuda" target never equals it, so the
++            # "already on the device" checks in _load_* would always move them again.
++            self._target_device = torch.device("cuda", torch.cuda.current_device())
+         if not self._lazy_loading:
+             self._load_all_models()
+         return self
+ 
+     def _load_all_models(self) -> None:
+-        """Load all models to target device (used when lazy_loading=False)."""
++        """Load all models to target device (used when lazy_loading=False); with
++        offload_idle, all but the first stage's then wait in CPU memory."""
+         self._load_background_removal()
+         self._load_image_to_3d()
+-        self._load_image_encoder()
+-        self._load_temporal_denoiser()
+-        self._load_temporal_vae()
++        if not self._offload_idle:
++            self._load_image_encoder()
++            self._load_temporal_denoiser()
++            self._load_temporal_vae()
++            return
++        # The later stages' models are built in CPU memory and wait there, page-locked,
++        # without a round trip through the GPU; each moves over when its stage starts.
++        target, self._target_device = self._target_device, torch.device("cpu")
++        try:
++            self._load_image_encoder()
++            self._load_temporal_denoiser()
++            self._load_temporal_vae()
++        finally:
++            self._target_device = target
++        for attr in ("image_encoder", "temporal_3D_denoiser", "temporal_3D_vae"):
++            self._unload_model(attr)
++        self._reserve_host_buffers(self.image_to_3d_pipe)   # offloaded after Stage 0
+ 
+     def encode_all_frames(
+         self,
+@@ -384,6 +474,7 @@ class ActionMeshPipeline(nn.Module):
+         self,
+         input: ActionMeshInput,
+         seed: int = 44,
++        step_callback: Optional[Callable[[int, int], None]] = None,
+     ) -> tuple[LatentBank, MeshBank]:
+         """
+         Generate anchor 3D representation from anchor frame using image-to-3D model.
+@@ -396,6 +487,8 @@ class ActionMeshPipeline(nn.Module):
+         Args:
+             input: ActionMeshInput containing input RGBA frames and video timesteps.
+             seed: Random seed for 3D generation.
++            step_callback: Optional callback called at each TripoSG denoising step with
++                (step, total_steps).
+ 
+         Returns:
+             latent_bank: LatentBank initialized with anchor latent.
+@@ -409,6 +502,7 @@ class ActionMeshPipeline(nn.Module):
+             ),
+             num_inference_steps=self.cfg.model.image_to_3D_denoiser.num_inference_steps,
+             guidance_scale=self.cfg.model.image_to_3D_denoiser.guidance_scale,
++            step_callback=step_callback,
+         )
+ 
+         # -- Post-process mesh (decimate, remove floaters)
+@@ -607,6 +701,7 @@ class ActionMeshPipeline(nn.Module):
+         stage_1_steps: int | None = None,
+         guidance_scales: list[float] | None = None,
+         anchor_idx: int | None = None,
++        progress: Callable[[str, int, int], None] | None = None,
+     ) -> list[trimesh.Trimesh]:
+         """
+         Run the video → 4D pipeline.
+@@ -627,6 +722,10 @@ class ActionMeshPipeline(nn.Module):
+             stage_1_steps: Number of flow-matching denoising steps in temporal 3D denoiser (stage I). Overrides config.
+             guidance_scales: Classifier-free guidance scales in temporal 3D denoiser (stage I). Overrides config.
+             anchor_idx: Index of the anchor frame (fixing the topology). Overrides config.
++            progress: Optional callback called at each step of each stage with
++                (stage, step, total_steps): "shape" (the anchor frame's 3D shape, TripoSG),
++                "motion" (Stage I) and "meshes" (Stage II), the last two counted over all
++                their sliding windows.
+ 
+         Returns:
+             list[trimesh.Trimesh]: Sequence of animated meshes (fixed topology) ordered by timestep.
+@@ -655,7 +754,9 @@ class ActionMeshPipeline(nn.Module):
+         with torch.inference_mode():
+             # -- Stage 0: generate anchor 3D mesh & latent from single frame
+             self._load_image_to_3d()
+-            latent_bank, mesh_bank = self.init_banks_from_anchor(input, seed)
++            latent_bank, mesh_bank = self.init_banks_from_anchor(
++                input, seed, step_callback=_stage_progress(progress, "shape")
++            )
+             self._unload_model("image_to_3d_pipe")
+ 
+             # -- Pre-compute context embeddings for all frames
+@@ -667,7 +768,11 @@ class ActionMeshPipeline(nn.Module):
+             self._load_temporal_denoiser()
+             with torch.autocast(device_type="cuda", dtype=self._dtype):
+                 latent_bank = self.generate_3d_latents(
+-                    input, context=context, latent_bank=latent_bank, seed=seed
++                    input,
++                    context=context,
++                    latent_bank=latent_bank,
++                    seed=seed,
++                    step_callback=_windowed_progress(progress, "motion"),
+                 )
+             self._unload_model("temporal_3D_denoiser")
+ 
+@@ -675,8 +780,40 @@ class ActionMeshPipeline(nn.Module):
+             self._load_temporal_vae()
+             with torch.autocast(device_type="cuda", dtype=self._dtype):
+                 mesh_bank = self.generate_mesh_animation(
+-                    latent_bank=latent_bank, mesh_bank=mesh_bank
++                    latent_bank=latent_bank,
++                    mesh_bank=mesh_bank,
++                    step_callback=_windowed_progress(progress, "meshes"),
+                 )
+             self._unload_model("temporal_3D_vae")
+ 
+         return mesh_bank.get_ordered(device="cpu")[0]
++
++
++def _stage_progress(
++    progress: Callable[[str, int, int], None] | None, stage: str
++) -> Optional[Callable[[int, int], None]]:
++    """A (step, total) callback reporting ``stage`` to ``progress``, or None without one."""
++    if progress is None:
++        return None
++    return lambda step, total: progress(stage, step, total)
++
++
++def _windowed_progress(
++    progress: Callable[[str, int, int], None] | None, stage: str
++) -> Optional[Callable[[int, int, int, int], None]]:
++    """A (step, total, window, windows) callback reporting ``stage`` to ``progress`` as one
++    count over all its windows, or None without one."""
++    if progress is None:
++        return None
++    return lambda step, total, window, windows: progress(
++        stage, window * total + step, total * windows
++    )
++
++
++
++def _linears_to(module: nn.Module, dtype: torch.dtype, keep: tuple = ()) -> None:
++    """Cast the nn.Linear layers of ``module`` to ``dtype``, except those inside ``keep``."""
++    kept = {id(m) for k in keep for m in k.modules()}
++    for m in module.modules():
++        if isinstance(m, nn.Linear) and id(m) not in kept:
++            m.to(dtype)

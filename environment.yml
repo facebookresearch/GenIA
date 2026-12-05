@@ -1,0 +1,9 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+
+name: genia
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - ninja
