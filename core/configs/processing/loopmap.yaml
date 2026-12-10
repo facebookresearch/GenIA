@@ -1,0 +1,12 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+
+defaults:
+  - default
+  - _self_
+
+# LoopMap for depth + camera poses (no GT available): images only, no metric scale.
+# Weights facebook/loopmap (gated: accept the licence on its Hugging Face page).
+reconstruction_model: loopmap
+depth_source: pred
+camera_poses_source: pred         # LoopMap's predicted poses
+median_intrinsics: false

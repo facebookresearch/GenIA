@@ -1,0 +1,34 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+
+# General processing flags shared across depth strategies.
+# Depth-strategy specifics live in processing/{moge,ground_truth,map_anything,loopmap}.yaml.
+seed: 42
+add_background_gaussians: true   # Add background Gaussians from non-masked regions
+resume_from_cache: true          # Resume from .pt pipeline state checkpoints when available
+block_cache_keyed: false         # Name each block's cache after the config it depends on (resume only on a match)
+
+reconstruction_model: null   # No Sequence model; GT depth is loaded directly.
+
+# Reconstruction-backend flags. They live here rather than in a backend's own group so
+# a dotted override (e.g. processing.cache_reconstruction=true) composes against any
+# processing group.
+cache_reconstruction: false  # Reuse this scene's depth from {dataset.path}/{scene}/ma_cache (content-keyed)
+keep_recon_model: false      # Keep map-anything loaded after PREPROCESSING (a warm worker's next run skips the load)
+park_recon_model: false      # keep_recon_model off: map-anything waits in CPU memory instead (~1 s back, not ~15 s)
+loopmap_max_steps: 32        # processing=loopmap: most passes of its loop (stops earlier once settled); keys its depth cache
+recon_resolution_set: 518    # Long side the backend is fed at (518 or 504); short side snaps to a fixed aspect ratio
+recon_on_test_views: true    # Also feed held-out test views to the model so their predicted cameras are available
+recon_mask_edges: true       # map-anything's normals+depth edge mask on predicted depth
+recon_confidence_filter: true   # Drop predicted-depth pixels at or below the backend's own conf threshold (below): map-anything's hallucinated background; a backend with none calibrated is not filtered
+recon_confidence_min:        # One threshold per backend, in its own units; null = not calibrated, so not filtered
+  map_anything: 1.01         # calibrated: expp1 conf, floor 1.0 = 'guessing'
+native_conditioning: false   # true: condition the shape models on native pixels (depth stays at the backend's crop)
+native_supervision: false    # true: render the photometric targets (RG, pose refines, FINETUNE) at native res; depth terms stay at the crop
+native_resolution_max_scale: 2.0  # ...both capped at this many * recon_resolution_set on the long side
+# Both need map_anything as well as a dataset that HAS the signal; either missing
+# raises at Sequence init rather than degrading.
+condition_recon_model_on_gt_poses: false   # requires GT poses
+condition_recon_model_on_gt_depths: false  # requires GT depth
+
+
+median_intrinsics: false

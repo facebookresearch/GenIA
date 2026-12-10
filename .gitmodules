@@ -1,0 +1,24 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+
+[submodule "submodules/map-anything"]
+	path = submodules/map-anything
+	url = https://github.com/facebookresearch/map-anything.git
+[submodule "submodules/actionmesh"]
+	path = submodules/actionmesh
+	url = https://github.com/facebookresearch/ActionMesh
+[submodule "submodules/sam-3d-objects"]
+	path = submodules/sam-3d-objects
+	url = https://github.com/facebookresearch/sam-3d-objects
+	ignore = dirty
+[submodule "submodules/sam3"]
+	path = submodules/sam3
+	url = https://github.com/facebookresearch/sam3
+[submodule "submodules/3DView"]
+	path = submodules/3DView
+	url = https://github.com/s-esposito/3DView
+[submodule "submodules/genia-demo"]
+	path = submodules/genia-demo
+	url = https://github.com/s-esposito/genia-demo
+[submodule "submodules/loopmap"]
+	path = submodules/loopmap
+	url = https://github.com/facebookresearch/loopmap

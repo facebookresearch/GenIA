@@ -1,0 +1,9 @@
+# @package _global_
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+
+defaults:
+  - ours
+  # The MV pipeline, kept for explicitness; it resolves identically to mono_ours.
+  # A CLI `pipeline=` still wins over this defaults-list entry.
+  - override /pipeline: mv_ours
+  - _self_

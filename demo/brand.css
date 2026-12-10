@@ -1,0 +1,43 @@
+/* Copyright (c) Meta Platforms, Inc. and affiliates. */
+
+/* The project page's "GenIA" (its css/app.css), in the demo's header. */
+/* "GenIA": Outfit Bold, gradient-filled. Outfit is Copyright
+ * 2021 The Outfit Project Authors (github.com/Outfitio/Outfit-Fonts), SIL Open
+ * Font License 1.1 (no Reserved Font Name); both notices are kept in the
+ * embedded font's name table. Instanced at wght 700 from the variable font
+ * and subset to the glyphs of "GenIA" (WOFF2, 1.1 KB, no request) — re-run
+ * that subset (fontTools) if the word ever changes. */
+@font-face {
+  font-family: 'Outfit GenIA';
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+  src: url(data:font/woff2;base64,d09GMgABAAAAAASAABAAAAAACbgAAAQmAAEZmgAAAAAAAAAAAAAAAAAAAAAAAAAAGhYbgTocKgZgP1NUQVQqAFQRCAqDSIJ6ATYCJAMYCw4ABCAFiC4HIAwHG0AIIxH2g1GKpviLBJ6IdH/wimE5EChRe42TxEbwNooyft71wue812d8wB0Pz6/1O/fN7H5cLYlKoxEadE80lYY3tWw6/6ebF/Kp5GriPpmskCkBloXXsUd2luSrZsrn6qEK1OqguVUUAP0PANzY5zlmvCjAYf3nExtitlVoZIBuYANOrxAdRwPV4dEJnrU5VHES/Ib67HkOuUFEomVpLwLVAEkIJSFQRTt9pHETps1TY+OynZvVkMOnkbNh1fbNKtGYcomVVNFhs2pyhDpCSJIo3lisSb/StxFmyJTJTsVHPykeeVLIhFyJMz8BQvWX5JJVjaO9Ez+tkZ5MztO8dEmJdDgtwtTTE2KxPtEOgT/I/40/1jWjbc4+/f+r/jMBCIgP6RetVBZCJYF6As2kPWvW7oxAEhCV0iWQkKGeTKCe3ChUU0mSG22iyVbZXIj2pLvo1b510oMhRFFUE6EMqqEqDnEWyEEuCSGk9AAApMAMzJQBc+WhSJaUSU1OTchOTEnC1biSysM5aYQsKpwSCoXEoEhMeFpgGPMppKZYFg0IBJeCGzORWvRQMVA9mIvBLsjiPFaABjY0CojilL2nVxed/0B/pOfxrFPfWVly8JOaer5BUe2wOTIk5gT/6v2etzqLnNX2y2h+O1AdQmEHklf/mVP5OWMiPYWRZP/A4ABaoGLH3IuLPEZiYz2Hy4om3eKzVwKlq6q0s629/Ard3IqCglyLc919/dLs7DICykO9YLRZvT/r5iAdhfzu/iJTKr4rILQ5MjKkqTUwKqI2XXVtuKyN0xGqLESB1tJtYiOTAJ61tXjA3GQjIznZs9QSTVTN/kw0U9I0bzwdUzMweuwMmCPoXLH95MORD+BvIBofvX3sV+pfzWHfKpHZJ3j29P1/+PBsTLWaxbf0n2iUJRDslqK2ha5mB0HSy+mYsemxmrZf0iraG5faaZCGGSBQ1kEOQphVxwuZyCvjJAWhgZNIariCTDd3WnMjSob4ibIG0QeV1IpJqKxdLEJVPeIgqukQp1E92sQD1DAgfUYt1bJOqK1S1q+lcdcYEcjDGFHpnCYZ+xbsZ77MiwiCCQ7PhYW7FLMywr3HyuoIBykW6AMsFjH2YY/SvCzPJ0U0thTdqUT9+bVT7GJY6kvo/mzZPdo8NdJzwhnbz7zM98EyP/1VzKwuB7UDQBAJ2Y9HbMIXI7tEbP9AZUNnPH/cnzyime3mCKfJdnPZlEZODj0B8MZZbzNr6iDFMzKdzT3dfAaUzVZC5QwwQ8GZ8ETIvBPplyq2iQFqjYsP1sDoeOshboD36eJ6E1R9LMe3X2MIqzVMV0MWV324jGmSHMuykarpWycljRVksh48KL3jHuza5KB92cdAAvIVEPQ5vTu99pavXlacb/bt/KhDbMwCFDuERJ4Lo2dg) format('woff2');
+}
+.title-brand {
+  font-family: 'Outfit GenIA', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  /* a longhand: Gradio re-serialises the CSS, which loses a shorthand holding var() */
+  background-image: linear-gradient(90deg, var(--brand-a) 0%, var(--brand-b) 55%, var(--brand-c) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+.title-brand { --brand-a: #1772d0; --brand-b: #7c3aed; --brand-c: #db2777; font-size: 1.35em; }
+.dark .title-brand { --brand-a: #4f9dff; --brand-b: #a78bfa; --brand-c: #f472b6; }
+
+/* "Reconstruct" takes the logo's gradient: white text on its deeper light-mode colours,
+   dark text on its paler dark-mode ones. */
+button.run-btn.run-btn {
+  background-image: linear-gradient(90deg, #1772d0 0%, #7c3aed 55%, #db2777 100%) !important;
+  color: #fff !important;
+  font-weight: 700 !important;
+  transition: filter .15s ease, transform .1s ease, box-shadow .15s ease;
+}
+.dark button.run-btn.run-btn {
+  background-image: linear-gradient(90deg, #4f9dff 0%, #a78bfa 55%, #f472b6 100%) !important;
+  color: #0d1226 !important;
+}
+button.run-btn.run-btn:hover { filter: brightness(1.08); }

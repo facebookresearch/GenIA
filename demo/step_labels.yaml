@@ -1,0 +1,36 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# What the demo's status line calls each part of a run ("Placing the objects in the scene ·
+# step 4 of 8"). Edit freely: the app reads this file as it starts (demo/method.py).
+
+# The pipeline's steps, by block name (genia.core.manifest.BLOCKS). A step left out shows
+# its block name.
+steps:
+  preprocessing: Measuring depth and camera positions
+  gt_shapes_inversion: Tracking the clip's motion
+  shape_init: Generating each object's shape
+  appearance_init: Generating each object's colours
+  pose_init: Placing the objects in the scene
+  global_pose_refine_1: Aligning the objects with your images
+  appearance_init_2: Combining colours from all views
+  finetune: Refining details against your images
+  global_pose_refine_2: Final alignment
+  final: Saving the 3D result
+
+# Before the first step: shown from the run's start...
+start: Starting
+# ...then, in order, each label once the run has printed its marker (the last one seen wins).
+phases:
+  - marker: Initializing inference pipeline
+    label: Loading the 3D generator
+  - marker: "Loading map-anything model:"
+    label: Loading the depth model
+  - marker: "Loading LoopMap model:"
+    label: Loading the depth model
+  - marker: "Sequence loaded:"
+    label: Preparing your scene
+
+# The loops a step's status line names while they run, with how far they are (their
+# reported names contain one of these): a clip's ActionMesh fit, minutes long.
+shown_tasks:
+  - ActionMesh

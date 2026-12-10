@@ -1,0 +1,8 @@
+# @package _global_
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+
+# Mono "ours" pipeline = the shared ours recipe (core/configs/pipeline/ours.yaml),
+# unchanged.
+defaults:
+  - ours
+  - _self_
